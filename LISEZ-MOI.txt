@@ -1,0 +1,25 @@
+MA RADIO - fabriquer et installer l'appli iPhone depuis Windows
+
+A. Fabriquer le fichier MaRadio.ipa (gratuit)
+ 1. Créez un compte sur github.com, puis un dépôt : New repository,
+    nom "ma-radio", Public, Create repository.
+ 2. Cliquez "uploading an existing file" et glissez TOUT le contenu
+    de ce dossier, y compris le dossier ".github". Puis "Commit changes".
+ 3. Onglet "Actions" : la fabrication démarre seule. Attendez la coche verte.
+    Croix rouge ? Ouvrez-la et envoyez le texte de l'erreur à Claude.
+ 4. Cliquez sur la ligne terminée, puis en bas sur "MaRadio-iPhone"
+    pour le télécharger. Décompressez : vous avez MaRadio.ipa.
+
+B. L'installer sur l'iPhone
+ 1. Sur le PC, installez iTunes depuis apple.com (pas le Microsoft Store)
+    et Sideloadly depuis sideloadly.io.
+ 2. Branchez l'iPhone en USB et touchez "Se fier à cet ordinateur".
+ 3. Dans Sideloadly : glissez MaRadio.ipa, saisissez votre identifiant
+    Apple, cliquez Start.
+ 4. Sur l'iPhone : Réglages > Général > VPN et gestion de l'appareil,
+    touchez votre identifiant, puis "Faire confiance".
+ 5. Réglages > Confidentialité et sécurité > Mode développeur : activez-le,
+    l'iPhone redémarre.
+
+Avec un identifiant Apple gratuit, l'appli est à réinstaller tous les 7 jours
+(refaire l'étape B3). Avec un compte développeur Apple payant : 1 an.
