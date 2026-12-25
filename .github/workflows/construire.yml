@@ -1,0 +1,32 @@
+name: Construire l'appli iPhone
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Préparer le projet Xcode
+        run: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Compiler
+        run: |
+          set -o pipefail
+          xcodebuild -project MaRadio.xcodeproj -scheme MaRadio -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Emballer
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/MaRadio.app Payload/
+          zip -qry MaRadio.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MaRadio-iPhone
+          path: MaRadio.ipa
+          if-no-files-found: error
