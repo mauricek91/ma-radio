@@ -35,6 +35,9 @@ struct Accueil: View {
                 VueDecouvrir()
                     .tabItem { Label("Découvrir", systemImage: "magnifyingglass") }
                     .tag(1)
+                VueMixage()
+                    .tabItem { Label("Mixage", systemImage: "slider.vertical.3") }
+                    .tag(3)
                 VueAjouter(onglet: $onglet)
                     .tabItem { Label("Ajouter", systemImage: "plus") }
                     .tag(2)
@@ -116,6 +119,13 @@ struct Tableau: View {
                 Spacer()
                 SortieAudio()
                     .frame(width: 56, height: 44)
+            }
+            HStack(spacing: 10) {
+                Image(systemName: "speaker.fill").accessibilityHidden(true)
+                Slider(value: $lecteur.volume, in: 0...1)
+                    .tint(.white)
+                    .accessibilityLabel("Volume")
+                Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
             }
         }
         .foregroundColor(.white)

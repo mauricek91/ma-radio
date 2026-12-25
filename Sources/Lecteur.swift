@@ -2,6 +2,21 @@ import AVFoundation
 import Combine
 import MediaPlayer
 
+/// Une radio supplémentaire sur la table de mixage.
+struct Voie: Identifiable, Equatable {
+    let station: Station
+    var niveau: Float = 0.7
+    var muet = false
+    var enPanne = false
+    var id: String { station.id }
+}
+
+private final class MoteurVoie {
+    let player = AVPlayer()
+    var suivis = Set<AnyCancellable>()
+    var essais = 0
+}
+
 /// Lecture des flux, y compris écran verrouillé.
 final class Lecteur: ObservableObject {
     @Published private(set) var station: Station?
@@ -9,6 +24,19 @@ final class Lecteur: ObservableObject {
     @Published private(set) var etat = "Choisissez une station"
     @Published private(set) var file: [Station] = []
     @Published private(set) var finVeille: Date?
+
+    // Table de mixage
+    static let maxVoies = 3
+    @Published private(set) var voies: [Voie] = [] { didSet { appliqueVolumes() } }
+    @Published var niveau: Float = 1 { didSet { appliqueVolumes() } }
+    @Published var muet = false { didSet { appliqueVolumes() } }
+    @Published var volume: Float = 1 {
+        didSet {
+            UserDefaults.standard.set(volume, forKey: "volume")
+            appliqueVolumes()
+        }
+    }
+    private var moteurs: [String: MoteurVoie] = [:]
 
     private let player = AVPlayer()
     private var suivis = Set<AnyCancellable>()
@@ -23,6 +51,8 @@ final class Lecteur: ObservableObject {
             station = s
             etat = "Dernière station écoutée"
         }
+        if let v = UserDefaults.standard.object(forKey: "volume") as? Float { volume = v }
+        appliqueVolumes()
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
 
         player.publisher(for: \.timeControlStatus)
@@ -59,6 +89,7 @@ final class Lecteur: ObservableObject {
 
     func joue(_ s: Station, dans liste: [Station]? = nil) {
         if let l = liste { file = l }
+        retireVoie(s.id)
         station = s
         actif = true
         essais = 0
@@ -66,6 +97,7 @@ final class Lecteur: ObservableObject {
             UserDefaults.standard.set(d, forKey: "derniere")
         }
         lance()
+        for v in voies where moteurs[v.id] == nil { demarreVoie(v.station) }
     }
 
     func arrete(_ texte: String = "En pause") {
@@ -74,6 +106,7 @@ final class Lecteur: ObservableObject {
         suiviItem.removeAll()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        arreteVoies()
         regleVeille(minutes: 0)
         etat = texte
         infosEcran()
@@ -115,6 +148,100 @@ final class Lecteur: ObservableObject {
         }
         RunLoop.main.add(t, forMode: .common)
         minuterie = t
+    }
+
+    // MARK: Table de mixage
+
+    func ajouteVoie(_ s: Station) {
+        guard station != nil else {
+            joue(s)
+            return
+        }
+        guard voies.count < Lecteur.maxVoies, s.id != station?.id,
+              !voies.contains(where: { $0.id == s.id }) else { return }
+        voies.append(Voie(station: s))
+        if actif { demarreVoie(s) }
+    }
+
+    func retireVoie(_ id: String) {
+        stoppe(moteurs.removeValue(forKey: id))
+        if voies.contains(where: { $0.id == id }) {
+            voies.removeAll { $0.id == id }
+        }
+    }
+
+    func regleVoie(_ id: String, _ change: (inout Voie) -> Void) {
+        guard let i = voies.firstIndex(where: { $0.id == id }) else { return }
+        change(&voies[i])
+    }
+
+    private func appliqueVolumes() {
+        player.volume = muet ? 0 : niveau * volume
+        for v in voies {
+            moteurs[v.id]?.player.volume = v.muet ? 0 : v.niveau * volume
+        }
+    }
+
+    private func stoppe(_ m: MoteurVoie?) {
+        m?.suivis.removeAll()
+        m?.player.pause()
+        m?.player.replaceCurrentItem(with: nil)
+    }
+
+    private func arreteVoies() {
+        for m in moteurs.values { stoppe(m) }
+        moteurs.removeAll()
+    }
+
+    private func demarreVoie(_ s: Station) {
+        let m = MoteurVoie()
+        moteurs[s.id] = m
+        regleVoie(s.id) { $0.enPanne = false }
+        lanceVoie(s, m)
+    }
+
+    private func lanceVoie(_ s: Station, _ m: MoteurVoie) {
+        guard let url = URL(string: s.url) else {
+            regleVoie(s.id) { $0.enPanne = true }
+            return
+        }
+        m.suivis.removeAll()
+        let item = AVPlayerItem(url: url)
+        item.publisher(for: \.status)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak m] st in
+                guard let self = self, let m = m else { return }
+                if st == .readyToPlay { m.essais = 0 }
+                if st == .failed { self.coupureVoie(s, m) }
+            }
+            .store(in: &m.suivis)
+        for nom in [Notification.Name.AVPlayerItemFailedToPlayToEndTime,
+                    Notification.Name.AVPlayerItemDidPlayToEndTime] {
+            NotificationCenter.default.publisher(for: nom, object: item)
+                .receive(on: DispatchQueue.main)
+                .sink { [weak self, weak m] _ in
+                    guard let self = self, let m = m else { return }
+                    self.coupureVoie(s, m)
+                }
+                .store(in: &m.suivis)
+        }
+        m.player.replaceCurrentItem(with: item)
+        appliqueVolumes()
+        m.player.play()
+    }
+
+    private func coupureVoie(_ s: Station, _ m: MoteurVoie) {
+        guard moteurs[s.id] === m else { return }
+        m.essais += 1
+        if m.essais > 3 {
+            stoppe(moteurs.removeValue(forKey: s.id))
+            regleVoie(s.id) { $0.enPanne = true }
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self, weak m] in
+            guard let self = self, let m = m, self.moteurs[s.id] === m else { return }
+            self.lanceVoie(s, m)
+        }
     }
 
     // MARK: Interne
@@ -172,6 +299,8 @@ final class Lecteur: ObservableObject {
             let o = n.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             if AVAudioSession.InterruptionOptions(rawValue: o).contains(.shouldResume) {
                 lance()
+                arreteVoies()
+                for v in voies { demarreVoie(v.station) }
             } else {
                 arrete()
             }
